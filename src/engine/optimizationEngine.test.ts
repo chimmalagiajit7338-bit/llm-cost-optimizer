@@ -42,43 +42,51 @@ const workload = {
 describe("optimizeWorkload", () => {
   it("calculates baseline cost correctly", () => {
     const result = optimizeWorkload(workload, currentModel);
+
     expect(result.baselineCost).toBe(12.5);
   });
 
   it("calculates caching savings", () => {
     const result = optimizeWorkload(workload, currentModel);
+
     expect(result.cachingSavings).toBe(2);
     expect(result.optimizedCost).toBe(10.5);
   });
 
   it("calculates batch savings", () => {
     const result = optimizeWorkload(
-      { ...workload, repeatedPrefixShare: 0, batchRequests: 500 },
+      {
+        ...workload,
+        repeatedPrefixShare: 0,
+        batchRequests: 500,
+      },
       currentModel,
     );
+
     expect(result.batchSavings).toBe(3.125);
     expect(result.optimizedCost).toBe(9.375);
   });
 
- it("calculates routing savings", () => {
-  const result = optimizeWorkload(workload, currentModel, {
-    targetModel: cheaperModel,
-    easyRequestSharePercent: 50,
+  it("calculates routing savings", () => {
+    const result = optimizeWorkload(workload, currentModel, {
+      targetModel: cheaperModel,
+      easyRequestSharePercent: 50,
+    });
+
+    expect(result.routingSavings).toBe(5.25);
+    expect(result.optimizedCost).toBe(6.25);
   });
-  expect(result.routingSavings).toBe(5.25);
-  expect(result.optimizedCost).toBe(6.25);
-});
 
   it("does not apply batch and caching to the same requests", () => {
-  const result = optimizeWorkload(
-    { ...workload, batchRequests: 500 },
-    currentModel,
-  );
+    const result = optimizeWorkload(
+      { ...workload, batchRequests: 500 },
+      currentModel,
+    );
 
-  expect(result.batchSavings).toBe(3.125);
-  expect(result.cachingSavings).toBe(1);
-  expect(result.optimizedCost).toBe(8.375);
-});
+    expect(result.batchSavings).toBe(3.125);
+    expect(result.cachingSavings).toBe(1);
+    expect(result.optimizedCost).toBe(8.375);
+  });
 
   it("returns zero savings when no optimization is available", () => {
     const result = optimizeWorkload(
@@ -87,5 +95,144 @@ describe("optimizeWorkload", () => {
     );
 
     expect(result.totalSavings).toBe(0);
+  });
+
+  it("does not produce caching savings when repeated prefix share is zero", () => {
+    const result = optimizeWorkload(
+      { ...workload, repeatedPrefixShare: 0 },
+      currentModel,
+    );
+
+    expect(result.cachingSavings).toBe(0);
+    expect(result.optimizedCost).toBe(result.baselineCost);
+  });
+
+  it("calculates maximum caching savings at 100% repeated prefix share", () => {
+    const result = optimizeWorkload(
+      { ...workload, repeatedPrefixShare: 100 },
+      currentModel,
+    );
+
+    expect(result.cachingSavings).toBe(4);
+    expect(result.optimizedCost).toBe(8.5);
+  });
+
+  it("does not apply routing when easy request share is zero", () => {
+    const result = optimizeWorkload(workload, currentModel, {
+      targetModel: cheaperModel,
+      easyRequestSharePercent: 0,
+    });
+
+    expect(result.routingSavings).toBe(0);
+  });
+
+  it("routes all regular requests when easy request share is 100%", () => {
+    const result = optimizeWorkload(workload, currentModel, {
+      targetModel: cheaperModel,
+      easyRequestSharePercent: 100,
+    });
+
+    expect(result.routingSavings).toBe(10.5);
+    expect(result.optimizedCost).toBe(2);
+  });
+
+  it("uses standard pricing when batch prices are unavailable", () => {
+    const result = optimizeWorkload(
+      { ...workload, batchRequests: 500 },
+      cheaperModel,
+    );
+
+    expect(result.batchSavings).toBe(0);
+  });
+
+  it("uses standard pricing if only one batch price is available", () => {
+    const partialBatchModel: ModelPricing = {
+      ...currentModel,
+      batchOutputPricePerMillion: null,
+    };
+
+    const result = optimizeWorkload(
+      { ...workload, batchRequests: 500 },
+      partialBatchModel,
+    );
+
+    expect(result.batchSavings).toBe(0);
+  });
+
+  it("does not count cache savings when cache pricing is unavailable", () => {
+    const result = optimizeWorkload(workload, cheaperModel);
+
+    expect(result.cachingSavings).toBe(0);
+    expect(result.optimizedCost).toBe(result.baselineCost);
+  });
+
+  it("keeps batch, routing, and caching savings mathematically consistent", () => {
+    const result = optimizeWorkload(
+      { ...workload, batchRequests: 300 },
+      currentModel,
+      {
+        targetModel: cheaperModel,
+        easyRequestSharePercent: 50,
+      },
+    );
+
+    const combinedSavings =
+      result.batchSavings +
+      result.routingSavings +
+      result.cachingSavings;
+
+    expect(result.totalSavings).toBeCloseTo(combinedSavings, 10);
+
+    expect(result.optimizedCost).toBeCloseTo(
+      result.baselineCost - combinedSavings,
+      10,
+    );
+  });
+
+  it("rejects negative monthly requests", () => {
+    expect(() =>
+      optimizeWorkload(
+        { ...workload, requestsPerMonth: -100 },
+        currentModel,
+      ),
+    ).toThrow("Requests per month");
+  });
+
+  it("rejects negative batch requests", () => {
+    expect(() =>
+      optimizeWorkload(
+        { ...workload, batchRequests: -10 },
+        currentModel,
+      ),
+    ).toThrow("Batch requests");
+  });
+
+  it("rejects negative token counts", () => {
+    expect(() =>
+      optimizeWorkload(
+        { ...workload, inputTokens: -100 },
+        currentModel,
+      ),
+    ).toThrow("Input tokens per request");
+  });
+
+  it("rejects models without standard pricing", () => {
+    const unavailableModel: ModelPricing = {
+      ...currentModel,
+      inputPricePerMillion: null,
+    };
+
+    expect(() =>
+      optimizeWorkload(workload, unavailableModel),
+    ).toThrow("Standard input/output pricing is unavailable");
+  });
+
+  it("rejects invalid routing percentages", () => {
+    expect(() =>
+      optimizeWorkload(workload, currentModel, {
+        targetModel: cheaperModel,
+        easyRequestSharePercent: -10,
+      }),
+    ).toThrow("Easy request share");
   });
 });
