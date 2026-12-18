@@ -1,6 +1,6 @@
-
-import { useState } from 'react'
-import WorkloadForm from './components/WorkloadForm'
+import { useState } from "react";
+import WorkloadForm, { type Workload } from "./components/WorkloadForm";
+import ResultsDashboard from "./components/ResultsDashboard";
 
 import {
   ArrowRight,
@@ -17,76 +17,101 @@ import {
   ShieldCheck,
   Sparkles,
   Zap,
-} from 'lucide-react'
+} from "lucide-react";
 
-import './App.css'
+import "./App.css";
 
 const features = [
   {
     icon: <CircleDollarSign />,
-    title: 'Smart Model Selection',
+    title: "Smart Model Selection",
     description:
-      'Find lower-cost models that match your quality requirements without unnecessary spending.',
+      "Find lower-cost models that match your quality requirements without unnecessary spending.",
   },
   {
     icon: <Zap />,
-    title: 'Intelligent Routing',
+    title: "Intelligent Routing",
     description:
-      'Send simple requests to smaller models and reserve powerful models for complex tasks.',
+      "Send simple requests to smaller models and reserve powerful models for complex tasks.",
   },
   {
     icon: <Layers3 />,
-    title: 'Prompt Caching',
+    title: "Prompt Caching",
     description:
-      'Identify repeated prompt content and estimate potential savings through caching.',
+      "Identify repeated prompt content and estimate potential savings through caching.",
   },
   {
     icon: <Gauge />,
-    title: 'Batch Optimization',
+    title: "Batch Optimization",
     description:
-      'Discover opportunities to reduce costs by processing requests that can wait.',
+      "Discover opportunities to reduce costs by processing requests that can wait.",
   },
   {
     icon: <ChartNoAxesCombined />,
-    title: 'Clear Cost Insights',
+    title: "Clear Cost Insights",
     description:
-      'Understand your current spending, optimization opportunities and projected savings.',
+      "Understand your current spending, optimization opportunities and projected savings.",
   },
   {
     icon: <ShieldCheck />,
-    title: 'Quality First',
+    title: "Quality First",
     description:
-      'Explore cost reductions while respecting your workload quality requirements.',
+      "Explore cost reductions while respecting your workload quality requirements.",
   },
-]
+];
 
 const steps = [
   {
-    number: '01',
-    title: 'Describe your workload',
-    description: 'Tell us which models you use and how much traffic they handle.',
+    number: "01",
+    title: "Describe your workload",
+    description:
+      "Tell us which models you use and how much traffic they handle.",
     icon: <Code2 />,
   },
   {
-    number: '02',
-    title: 'Analyze your costs',
-    description: 'Our cost engine evaluates pricing and practical optimization levers.',
+    number: "02",
+    title: "Analyze your costs",
+    description:
+      "Our cost engine evaluates pricing and practical optimization levers.",
     icon: <BrainCircuit />,
   },
   {
-    number: '03',
-    title: 'Discover your savings',
-    description: 'Get model alternatives and a clear breakdown of potential savings.',
+    number: "03",
+    title: "Discover your savings",
+    description:
+      "Get model alternatives and a clear breakdown of potential savings.",
     icon: <ChartNoAxesCombined />,
   },
-]
+];
 
 function App() {
-  const [showWorkloadForm, setShowWorkloadForm] = useState(false)
+  const [showWorkloadForm, setShowWorkloadForm] = useState(false);
+  const [analyzedWorkloads, setAnalyzedWorkloads] = useState<Workload[] | null>(
+    null,
+  );
+  if (analyzedWorkloads !== null) {
+    return (
+      <ResultsDashboard
+        workloads={analyzedWorkloads}
+        onBack={() => {
+          setAnalyzedWorkloads(null);
+          setShowWorkloadForm(true);
+        }}
+      />
+    );
+  }
+  console.log("Analyzed workloads:", analyzedWorkloads);
 
   // Show the workload form when a user clicks a Get Started button.
   if (showWorkloadForm) {
-    return <WorkloadForm />
+    return (
+      <WorkloadForm
+        onAnalyze={(workloads) => {
+          setAnalyzedWorkloads(workloads);
+          setShowWorkloadForm(false);
+        }}
+      />
+    );
   }
 
   return (
@@ -177,14 +202,10 @@ function App() {
                 <span className="visual-card-icon">
                   <BrainCircuit size={23} />
                 </span>
-                <span className="live-indicator">
-                  OPTIMIZATION ENGINE
-                </span>
+                <span className="live-indicator">OPTIMIZATION ENGINE</span>
               </div>
 
-              <div className="visual-heading">
-                Your AI spending, optimized.
-              </div>
+              <div className="visual-heading">Your AI spending, optimized.</div>
 
               <div className="visual-subheading">
                 Illustrative savings preview
@@ -231,12 +252,24 @@ function App() {
           <p>BUILT FOR THE AI MODELS YOU ALREADY USE</p>
 
           <div className="provider-list">
-            <span><BrainCircuit size={17} /> OpenAI</span>
-            <span><Sparkles size={17} /> Anthropic</span>
-            <span><Layers3 size={17} /> Gemini</span>
-            <span><Database size={17} /> Mistral</span>
-            <span><Zap size={17} /> DeepSeek</span>
-            <span><Code2 size={17} /> Llama</span>
+            <span>
+              <BrainCircuit size={17} /> OpenAI
+            </span>
+            <span>
+              <Sparkles size={17} /> Anthropic
+            </span>
+            <span>
+              <Layers3 size={17} /> Gemini
+            </span>
+            <span>
+              <Database size={17} /> Mistral
+            </span>
+            <span>
+              <Zap size={17} /> DeepSeek
+            </span>
+            <span>
+              <Code2 size={17} /> Llama
+            </span>
           </div>
         </section>
 
@@ -245,7 +278,7 @@ function App() {
             <span className="eyebrow">OPTIMIZE EVERY LAYER</span>
 
             <h2>
-              More intelligence.{' '}
+              More intelligence.{" "}
               <span className="gradient-text">Less spend.</span>
             </h2>
 
@@ -274,7 +307,7 @@ function App() {
             <span className="eyebrow">THREE SIMPLE STEPS</span>
 
             <h2>
-              From API bills to{' '}
+              From API bills to{" "}
               <span className="gradient-text">better decisions.</span>
             </h2>
 
@@ -294,9 +327,7 @@ function App() {
                 <h3>{step.title}</h3>
                 <p>{step.description}</p>
 
-                {index !== 2 && (
-                  <ArrowRight className="step-arrow" size={20} />
-                )}
+                {index !== 2 && <ArrowRight className="step-arrow" size={20} />}
               </article>
             ))}
           </div>
@@ -310,7 +341,7 @@ function App() {
           <span className="eyebrow">SPEND SMARTER ON AI</span>
 
           <h2>
-            Your AI budget deserves{' '}
+            Your AI budget deserves{" "}
             <span className="gradient-text">better answers.</span>
           </h2>
 
@@ -347,7 +378,7 @@ function App() {
         </span>
       </footer>
     </div>
-  )
+  );
 }
 
-export default App
+export default App;

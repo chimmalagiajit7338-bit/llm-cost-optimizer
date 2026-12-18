@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import { Plus, Trash2, ArrowRight, ArrowLeft, Save } from "lucide-react";
 import "./WorkloadForm.css";
 
-type Workload = {
+export type Workload = {
   id: number;
   provider: string;
   model: string;
@@ -106,7 +106,11 @@ function loadWorkloads(): Workload[] {
   return [createWorkload(1)];
 }
 
-function WorkloadForm() {
+function WorkloadForm({
+  onAnalyze,
+}: {
+  onAnalyze: (workloads: Workload[]) => void;
+}) {
   const [workloads, setWorkloads] = useState<Workload[]>(loadWorkloads);
   const [saveMessage, setSaveMessage] = useState(
     "Your changes are saved automatically.",
@@ -144,12 +148,7 @@ function WorkloadForm() {
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-
-    console.log("Workload details:", workloads);
-
-    alert(
-      "Your workloads have been saved! Cost analysis will be connected in the next development phase.",
-    );
+    onAnalyze(workloads);
   };
 
   return (
