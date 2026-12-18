@@ -805,3 +805,8 @@ a {
     transition-duration: 0.01ms !important;
   }
 }
+.nav-cta,
+.button-primary {
+  font-family: inherit;
+  cursor: pointer;
+}

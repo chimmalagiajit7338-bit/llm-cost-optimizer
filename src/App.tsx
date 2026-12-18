@@ -1,4 +1,7 @@
 
+import { useState } from 'react'
+import WorkloadForm from './components/WorkloadForm'
+
 import {
   ArrowRight,
   ArrowUpRight,
@@ -15,6 +18,7 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react'
+
 import './App.css'
 
 const features = [
@@ -78,6 +82,13 @@ const steps = [
 ]
 
 function App() {
+  const [showWorkloadForm, setShowWorkloadForm] = useState(false)
+
+  // Show the workload form when a user clicks a Get Started button.
+  if (showWorkloadForm) {
+    return <WorkloadForm />
+  }
+
   return (
     <div className="app-shell">
       <header className="navbar">
@@ -85,7 +96,9 @@ function App() {
           <span className="brand-icon">
             <BrainCircuit size={23} />
           </span>
-          <span>LLM<span className="brand-accent">Cost</span></span>
+          <span>
+            LLM<span className="brand-accent">Cost</span>
+          </span>
         </a>
 
         <nav className="nav-links">
@@ -94,9 +107,13 @@ function App() {
           <a href="#why-us">Why optimize?</a>
         </nav>
 
-        <a className="nav-cta" href="#how-it-works">
+        <button
+          type="button"
+          className="nav-cta"
+          onClick={() => setShowWorkloadForm(true)}
+        >
           Get started <ArrowUpRight size={16} />
-        </a>
+        </button>
       </header>
 
       <main>
@@ -120,23 +137,33 @@ function App() {
             </p>
 
             <div className="hero-actions">
-              <a className="button-primary" href="#how-it-works">
+              <button
+                type="button"
+                className="button-primary"
+                onClick={() => setShowWorkloadForm(true)}
+              >
                 Analyze your costs <ArrowRight size={18} />
-              </a>
+              </button>
+
               <a className="button-secondary" href="#features">
                 Explore features
               </a>
             </div>
 
             <div className="trust-note">
-              <span className="trust-check"><Check size={13} /></span>
+              <span className="trust-check">
+                <Check size={13} />
+              </span>
               Transparent pricing insights
               <span className="trust-dot">·</span>
               Quality-aware recommendations
             </div>
           </div>
 
-          <div className="hero-visual" aria-label="Illustration of AI cost optimization">
+          <div
+            className="hero-visual"
+            aria-label="Illustration of AI cost optimization"
+          >
             <div className="visual-glow" />
             <div className="orbit orbit-one" />
             <div className="orbit orbit-two" />
@@ -147,12 +174,21 @@ function App() {
 
             <div className="visual-card">
               <div className="visual-card-top">
-                <span className="visual-card-icon"><BrainCircuit size={23} /></span>
-                <span className="live-indicator">OPTIMIZATION ENGINE</span>
+                <span className="visual-card-icon">
+                  <BrainCircuit size={23} />
+                </span>
+                <span className="live-indicator">
+                  OPTIMIZATION ENGINE
+                </span>
               </div>
 
-              <div className="visual-heading">Your AI spending, optimized.</div>
-              <div className="visual-subheading">Illustrative savings preview</div>
+              <div className="visual-heading">
+                Your AI spending, optimized.
+              </div>
+
+              <div className="visual-subheading">
+                Illustrative savings preview
+              </div>
 
               <div className="visual-metric">
                 <div>
@@ -167,6 +203,7 @@ function App() {
                   <div className="bar bar-before" />
                   <span>Current</span>
                 </div>
+
                 <div className="bar-group">
                   <div className="bar bar-after" />
                   <span>Optimized</span>
@@ -174,8 +211,12 @@ function App() {
               </div>
 
               <div className="visual-footer">
-                <span><span className="legend-dot purple" /> Current spend</span>
-                <span><span className="legend-dot green" /> Optimized spend</span>
+                <span>
+                  <span className="legend-dot purple" /> Current spend
+                </span>
+                <span>
+                  <span className="legend-dot green" /> Optimized spend
+                </span>
               </div>
             </div>
 
@@ -188,6 +229,7 @@ function App() {
 
         <section className="provider-strip">
           <p>BUILT FOR THE AI MODELS YOU ALREADY USE</p>
+
           <div className="provider-list">
             <span><BrainCircuit size={17} /> OpenAI</span>
             <span><Sparkles size={17} /> Anthropic</span>
@@ -201,7 +243,12 @@ function App() {
         <section className="section features-section" id="features">
           <div className="section-heading">
             <span className="eyebrow">OPTIMIZE EVERY LAYER</span>
-            <h2>More intelligence. <span className="gradient-text">Less spend.</span></h2>
+
+            <h2>
+              More intelligence.{' '}
+              <span className="gradient-text">Less spend.</span>
+            </h2>
+
             <p>
               A practical toolkit to understand and optimize the costs behind
               your AI-powered products.
@@ -214,7 +261,9 @@ function App() {
                 <div className="feature-icon">{feature.icon}</div>
                 <h3>{feature.title}</h3>
                 <p>{feature.description}</p>
-                <span className="feature-arrow"><ArrowUpRight size={17} /></span>
+                <span className="feature-arrow">
+                  <ArrowUpRight size={17} />
+                </span>
               </article>
             ))}
           </div>
@@ -223,8 +272,15 @@ function App() {
         <section className="section workflow-section" id="how-it-works">
           <div className="section-heading">
             <span className="eyebrow">THREE SIMPLE STEPS</span>
-            <h2>From API bills to <span className="gradient-text">better decisions.</span></h2>
-            <p>Get a clearer picture of your LLM costs and where you can improve.</p>
+
+            <h2>
+              From API bills to{' '}
+              <span className="gradient-text">better decisions.</span>
+            </h2>
+
+            <p>
+              Get a clearer picture of your LLM costs and where you can improve.
+            </p>
           </div>
 
           <div className="steps-grid">
@@ -234,35 +290,61 @@ function App() {
                   <span className="step-number">{step.number}</span>
                   <span className="step-icon">{step.icon}</span>
                 </div>
+
                 <h3>{step.title}</h3>
                 <p>{step.description}</p>
-                {index !== 2 && <ArrowRight className="step-arrow" size={20} />}
+
+                {index !== 2 && (
+                  <ArrowRight className="step-arrow" size={20} />
+                )}
               </article>
             ))}
           </div>
         </section>
 
         <section className="closing-section" id="why-us">
-          <div className="closing-icon"><Sparkles size={24} /></div>
+          <div className="closing-icon">
+            <Sparkles size={24} />
+          </div>
+
           <span className="eyebrow">SPEND SMARTER ON AI</span>
-          <h2>Your AI budget deserves <span className="gradient-text">better answers.</span></h2>
+
+          <h2>
+            Your AI budget deserves{' '}
+            <span className="gradient-text">better answers.</span>
+          </h2>
+
           <p>
             Understand your LLM spending, evaluate alternatives, and make
             informed optimization decisions.
           </p>
-          <a className="button-primary" href="#how-it-works">
+
+          <button
+            type="button"
+            className="button-primary"
+            onClick={() => setShowWorkloadForm(true)}
+          >
             Explore how it works <ArrowRight size={18} />
-          </a>
+          </button>
         </section>
       </main>
 
       <footer className="footer">
         <a className="brand" href="#">
-          <span className="brand-icon"><BrainCircuit size={21} /></span>
-          <span>LLM<span className="brand-accent">Cost</span></span>
+          <span className="brand-icon">
+            <BrainCircuit size={21} />
+          </span>
+
+          <span>
+            LLM<span className="brand-accent">Cost</span>
+          </span>
         </a>
+
         <p>Understand your AI costs. Optimize with confidence.</p>
-        <span className="copyright">© 2026 LLM Cost Optimizer. Built for smarter AI spending.</span>
+
+        <span className="copyright">
+          © 2026 LLM Cost Optimizer. Built for smarter AI spending.
+        </span>
       </footer>
     </div>
   )
