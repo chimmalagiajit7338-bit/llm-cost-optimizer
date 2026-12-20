@@ -1,4 +1,4 @@
-
+import { z } from "zod";
 import type { ModelPricing } from "../data/modelPricing";
 
 export interface OptimizationWorkload {
@@ -7,10 +7,8 @@ export interface OptimizationWorkload {
   outputTokens: number;
   repeatedPrefixShare: number;
   batchRequests: number;
-
-  // Optional until the workload form collects this value.
-  // Percentage of input tokens written to cache.
   cacheWriteSharePercent?: number;
+  committedCapacitySharePercent?: number;
 }
 
 export interface RoutingOptions {
@@ -26,24 +24,39 @@ export interface OptimizationResult {
   batchSavings: number;
   routingSavings: number;
   cachingSavings: number;
+  committedCapacitySavings: number;
 }
 
-function validateNonNegative(
-  value: number,
-  fieldName: string,
-): void {
+const COMMITTED_CAPACITY_DISCOUNT = 0.2;
+
+const percentageSchema = z.number().finite().min(0).max(100);
+
+const workloadSchema = z
+  .object({
+    requestsPerMonth: z.number().finite().nonnegative(),
+    inputTokens: z.number().finite().nonnegative(),
+    outputTokens: z.number().finite().nonnegative(),
+    repeatedPrefixShare: percentageSchema,
+    batchRequests: z.number().finite().nonnegative(),
+    cacheWriteSharePercent: percentageSchema.optional(),
+    committedCapacitySharePercent: percentageSchema.optional(),
+  })
+  .refine((workload) => workload.batchRequests <= workload.requestsPerMonth, {
+    message: "Batch requests cannot exceed total monthly requests.",
+    path: ["batchRequests"],
+  });
+
+const routingSchema = z.object({
+  easyRequestSharePercent: percentageSchema,
+});
+
+function validateNonNegative(value: number, fieldName: string): void {
   if (!Number.isFinite(value) || value < 0) {
-    throw new Error(
-      `${fieldName} must be a valid non-negative number.`,
-    );
+    throw new Error(`${fieldName} must be a valid non-negative number.`);
   }
 }
 
-function clamp(
-  value: number,
-  min: number,
-  max: number,
-): number {
+function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
@@ -57,50 +70,31 @@ function requireStandardPrices(model: ModelPricing): void {
     );
   }
 
-  validateNonNegative(
-    model.inputPricePerMillion,
-    `${model.name} input price`,
-  );
-
+  validateNonNegative(model.inputPricePerMillion, `${model.name} input price`);
   validateNonNegative(
     model.outputPricePerMillion,
     `${model.name} output price`,
   );
 }
 
-function validateWorkload(
-  workload: OptimizationWorkload,
-): void {
-  validateNonNegative(
-    workload.requestsPerMonth,
-    "Requests per month",
-  );
+function validateWorkload(workload: OptimizationWorkload): void {
+  const result = workloadSchema.safeParse(workload);
 
-  validateNonNegative(
-    workload.inputTokens,
-    "Input tokens per request",
-  );
+  if (!result.success) {
+    const fieldNames: Record<string, string> = {
+      requestsPerMonth: "Requests per month",
+      inputTokens: "Input tokens per request",
+      outputTokens: "Output tokens per request",
+      repeatedPrefixShare: "Repeated prefix share",
+      batchRequests: "Batch requests",
+      cacheWriteSharePercent: "Cache write share",
+      committedCapacitySharePercent: "Committed capacity share",
+    };
 
-  validateNonNegative(
-    workload.outputTokens,
-    "Output tokens per request",
-  );
+    const firstIssue = result.error.issues[0];
+    const field = String(firstIssue.path[0] ?? "");
 
-  validateNonNegative(
-    workload.repeatedPrefixShare,
-    "Repeated prefix share",
-  );
-
-  validateNonNegative(
-    workload.batchRequests,
-    "Batch requests",
-  );
-
-  if (workload.cacheWriteSharePercent !== undefined) {
-    validateNonNegative(
-      workload.cacheWriteSharePercent,
-      "Cache write share",
-    );
+    throw new Error(`${fieldNames[field] ?? field}: ${firstIssue.message}`);
   }
 }
 
@@ -111,17 +105,12 @@ function calculateStandardCost(
 ): number {
   requireStandardPrices(model);
 
-  const inputTokens =
-    requests * workload.inputTokens;
-
-  const outputTokens =
-    requests * workload.outputTokens;
+  const inputTokens = requests * workload.inputTokens;
+  const outputTokens = requests * workload.outputTokens;
 
   return (
-    (inputTokens / 1_000_000) *
-      model.inputPricePerMillion! +
-    (outputTokens / 1_000_000) *
-      model.outputPricePerMillion!
+    (inputTokens / 1_000_000) * model.inputPricePerMillion! +
+    (outputTokens / 1_000_000) * model.outputPricePerMillion!
   );
 }
 
@@ -132,75 +121,40 @@ function calculateCachedCost(
 ): number {
   requireStandardPrices(model);
 
-  const totalInputTokens =
-    requests * workload.inputTokens;
+  const totalInputTokens = requests * workload.inputTokens;
+  const outputTokens = requests * workload.outputTokens;
 
-  const outputTokens =
-    requests * workload.outputTokens;
+  const cacheReadShare = clamp(workload.repeatedPrefixShare, 0, 100) / 100;
 
-  const cacheReadShare =
-    clamp(workload.repeatedPrefixShare, 0, 100) / 100;
-
-  // Cache reads and writes cannot exceed total input tokens.
   const cacheWriteShare =
-    clamp(
-      workload.cacheWriteSharePercent ?? 0,
-      0,
-      100 - cacheReadShare * 100,
-    ) / 100;
+    clamp(workload.cacheWriteSharePercent ?? 0, 0, 100 - cacheReadShare * 100) /
+    100;
 
-  const cacheReadTokens =
-    totalInputTokens * cacheReadShare;
-
-  const cacheWriteTokens =
-    totalInputTokens * cacheWriteShare;
+  const cacheReadTokens = totalInputTokens * cacheReadShare;
+  const cacheWriteTokens = totalInputTokens * cacheWriteShare;
 
   const regularInputTokens =
-    totalInputTokens -
-    cacheReadTokens -
-    cacheWriteTokens;
+    totalInputTokens - cacheReadTokens - cacheWriteTokens;
 
-  // If a cache price is unavailable, use standard input pricing.
   const cacheReadPrice =
-    model.cachedInputPricePerMillion ??
-    model.inputPricePerMillion!;
+    model.cachedInputPricePerMillion ?? model.inputPricePerMillion!;
 
   const cacheWritePrice =
-    model.cacheWritePricePerMillion ??
-    model.inputPricePerMillion!;
+    model.cacheWritePricePerMillion ?? model.inputPricePerMillion!;
 
-  validateNonNegative(
-    cacheReadPrice,
-    `${model.name} cached input price`,
-  );
-
-  validateNonNegative(
-    cacheWritePrice,
-    `${model.name} cache write price`,
-  );
+  validateNonNegative(cacheReadPrice, `${model.name} cached input price`);
+  validateNonNegative(cacheWritePrice, `${model.name} cache write price`);
 
   const regularInputCost =
-    (regularInputTokens / 1_000_000) *
-    model.inputPricePerMillion!;
+    (regularInputTokens / 1_000_000) * model.inputPricePerMillion!;
 
-  const cacheReadCost =
-    (cacheReadTokens / 1_000_000) *
-    cacheReadPrice;
+  const cacheReadCost = (cacheReadTokens / 1_000_000) * cacheReadPrice;
 
-  const cacheWriteCost =
-    (cacheWriteTokens / 1_000_000) *
-    cacheWritePrice;
+  const cacheWriteCost = (cacheWriteTokens / 1_000_000) * cacheWritePrice;
 
-  const outputCost =
-    (outputTokens / 1_000_000) *
-    model.outputPricePerMillion!;
+  const outputCost = (outputTokens / 1_000_000) * model.outputPricePerMillion!;
 
-  return (
-    regularInputCost +
-    cacheReadCost +
-    cacheWriteCost +
-    outputCost
-  );
+  return regularInputCost + cacheReadCost + cacheWriteCost + outputCost;
 }
 
 function calculateBatchCost(
@@ -214,13 +168,8 @@ function calculateBatchCost(
     model.batchInputPricePerMillion != null &&
     model.batchOutputPricePerMillion != null;
 
-  // Without both batch rates, use standard pricing.
   if (!batchPricingAvailable) {
-    return calculateStandardCost(
-      requests,
-      workload,
-      model,
-    );
+    return calculateStandardCost(requests, workload, model);
   }
 
   validateNonNegative(
@@ -233,26 +182,16 @@ function calculateBatchCost(
     `${model.name} batch output price`,
   );
 
-  const totalInputTokens =
-    requests * workload.inputTokens;
+  const totalInputTokens = requests * workload.inputTokens;
+  const outputTokens = requests * workload.outputTokens;
 
-  const outputTokens =
-    requests * workload.outputTokens;
+  const cacheReadShare = clamp(workload.repeatedPrefixShare, 0, 100) / 100;
 
-  const cacheReadShare =
-    clamp(workload.repeatedPrefixShare, 0, 100) / 100;
+  const cacheReadTokens = totalInputTokens * cacheReadShare;
+  const regularInputTokens = totalInputTokens - cacheReadTokens;
 
-  const cacheReadTokens =
-    totalInputTokens * cacheReadShare;
-
-  const regularInputTokens =
-    totalInputTokens - cacheReadTokens;
-
-  // Use the batch cached-input rate when supplied.
-  // Otherwise, cached tokens use the regular batch input rate.
   const batchCachedPrice =
-    model.batchCachedInputPricePerMillion ??
-    model.batchInputPricePerMillion!;
+    model.batchCachedInputPricePerMillion ?? model.batchInputPricePerMillion!;
 
   validateNonNegative(
     batchCachedPrice,
@@ -260,22 +199,14 @@ function calculateBatchCost(
   );
 
   const regularInputCost =
-    (regularInputTokens / 1_000_000) *
-    model.batchInputPricePerMillion!;
+    (regularInputTokens / 1_000_000) * model.batchInputPricePerMillion!;
 
-  const cachedInputCost =
-    (cacheReadTokens / 1_000_000) *
-    batchCachedPrice;
+  const cachedInputCost = (cacheReadTokens / 1_000_000) * batchCachedPrice;
 
   const outputCost =
-    (outputTokens / 1_000_000) *
-    model.batchOutputPricePerMillion!;
+    (outputTokens / 1_000_000) * model.batchOutputPricePerMillion!;
 
-  return (
-    regularInputCost +
-    cachedInputCost +
-    outputCost
-  );
+  return regularInputCost + cachedInputCost + outputCost;
 }
 
 export function optimizeWorkload(
@@ -289,114 +220,70 @@ export function optimizeWorkload(
   if (routing) {
     requireStandardPrices(routing.targetModel);
 
-    validateNonNegative(
-      routing.easyRequestSharePercent,
-      "Easy request share",
-    );
+    const routingResult = routingSchema.safeParse({
+      easyRequestSharePercent: routing.easyRequestSharePercent,
+    });
+
+    if (!routingResult.success) {
+      throw new Error(
+        `Easy request share: ${routingResult.error.issues[0].message}`,
+      );
+    }
   }
 
-  const totalRequests =
-    workload.requestsPerMonth;
+  const totalRequests = workload.requestsPerMonth;
 
-  // Separate batch requests from regular requests.
-  const batchRequests = clamp(
-    workload.batchRequests,
-    0,
+  const batchRequests = clamp(workload.batchRequests, 0, totalRequests);
+
+  const regularRequests = totalRequests - batchRequests;
+
+  const baselineCost = calculateStandardCost(
     totalRequests,
+    workload,
+    currentModel,
   );
 
-  const regularRequests =
-    totalRequests - batchRequests;
+  const standardBatchCost = calculateStandardCost(
+    batchRequests,
+    workload,
+    currentModel,
+  );
 
-  // Baseline: every request uses the current model
-  // at standard input/output prices.
-  const baselineCost =
-    calculateStandardCost(
-      totalRequests,
-      workload,
-      currentModel,
-    );
+  const batchCost = calculateBatchCost(batchRequests, workload, currentModel);
 
-  // Calculate batch requests independently.
-  const standardBatchCost =
-    calculateStandardCost(
-      batchRequests,
-      workload,
-      currentModel,
-    );
+  const batchSavings = standardBatchCost - batchCost;
 
-  const batchCost =
-    calculateBatchCost(
-      batchRequests,
-      workload,
-      currentModel,
-    );
-
-  const batchSavings =
-    standardBatchCost - batchCost;
-
-  // Routing applies only to regular requests.
   const easyShare = routing
-    ? clamp(
-        routing.easyRequestSharePercent,
-        0,
-        100,
-      ) / 100
+    ? clamp(routing.easyRequestSharePercent, 0, 100) / 100
     : 0;
 
-  const routedRequests = routing
-    ? regularRequests * easyShare
-    : 0;
+  const routedRequests = routing ? regularRequests * easyShare : 0;
 
-  const remainingRequests =
-    regularRequests - routedRequests;
+  const remainingRequests = regularRequests - routedRequests;
 
-  // Calculate standard-price routing savings.
   const routingSavings = routing
-    ? calculateStandardCost(
-        routedRequests,
-        workload,
-        currentModel,
-      ) -
-      calculateStandardCost(
-        routedRequests,
-        workload,
-        routing.targetModel,
-      )
+    ? calculateStandardCost(routedRequests, workload, currentModel) -
+      calculateStandardCost(routedRequests, workload, routing.targetModel)
     : 0;
 
-  // Apply caching to regular requests that stay
-  // on the current model.
-  const originalRegularCost =
-    calculateStandardCost(
-      remainingRequests,
-      workload,
-      currentModel,
-    );
+  const originalRegularCost = calculateStandardCost(
+    remainingRequests,
+    workload,
+    currentModel,
+  );
 
-  const remainingCachedCost =
-    calculateCachedCost(
-      remainingRequests,
-      workload,
-      currentModel,
-    );
+  const remainingCachedCost = calculateCachedCost(
+    remainingRequests,
+    workload,
+    currentModel,
+  );
 
-  // Apply caching to routed requests using
-  // the target model's own cache pricing.
   const routedStandardCost = routing
-    ? calculateStandardCost(
-        routedRequests,
-        workload,
-        routing.targetModel,
-      )
+    ? calculateStandardCost(routedRequests, workload, routing.targetModel)
     : 0;
 
   const routedCachedCost = routing
-    ? calculateCachedCost(
-        routedRequests,
-        workload,
-        routing.targetModel,
-      )
+    ? calculateCachedCost(routedRequests, workload, routing.targetModel)
     : 0;
 
   const cachingSavings =
@@ -405,20 +292,24 @@ export function optimizeWorkload(
     routedStandardCost -
     routedCachedCost;
 
-  // Each request is counted exactly once:
-  // batch, routed regular, or remaining regular.
-  const optimizedCost =
-    batchCost +
-    remainingCachedCost +
-    routedCachedCost;
+  // Calculate regular usage after routing and caching.
+  const regularOptimizedCost = remainingCachedCost + routedCachedCost;
 
-  const totalSavings =
-    baselineCost - optimizedCost;
+  // Apply the assumed 20% discount to the selected share
+  // of regular usage. Batch requests are kept separate.
+  const committedCapacityShare =
+    clamp(workload.committedCapacitySharePercent ?? 0, 0, 100) / 100;
+
+  const committedCapacitySavings =
+    regularOptimizedCost * committedCapacityShare * COMMITTED_CAPACITY_DISCOUNT;
+
+  const optimizedCost =
+    batchCost + regularOptimizedCost - committedCapacitySavings;
+
+  const totalSavings = baselineCost - optimizedCost;
 
   const savingsPercent =
-    baselineCost > 0
-      ? (totalSavings / baselineCost) * 100
-      : 0;
+    baselineCost > 0 ? (totalSavings / baselineCost) * 100 : 0;
 
   return {
     baselineCost,
@@ -428,5 +319,6 @@ export function optimizeWorkload(
     batchSavings,
     routingSavings,
     cachingSavings,
+    committedCapacitySavings,
   };
 }

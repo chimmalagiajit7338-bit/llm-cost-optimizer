@@ -1,13 +1,6 @@
-
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import {
-  Plus,
-  Trash2,
-  ArrowRight,
-  ArrowLeft,
-  Save,
-} from "lucide-react";
+import { Plus, Trash2, ArrowRight, ArrowLeft, Save } from "lucide-react";
 import { modelPricing } from "../data/modelPricing";
 import "./WorkloadForm.css";
 
@@ -27,13 +20,12 @@ export type Workload = {
   cacheWriteSharePercent?: number;
   routingTargetModel?: string;
   easyRequestSharePercent?: number;
+  committedCapacitySharePercent?: number;
 };
 
 const STORAGE_KEY = "llm-cost-optimizer-workloads";
 
-const providers = [
-  ...new Set(modelPricing.map((model) => model.provider)),
-];
+const providers = [...new Set(modelPricing.map((model) => model.provider))];
 
 const routableModels = modelPricing.filter(
   (model) =>
@@ -56,6 +48,7 @@ const createWorkload = (id: number): Workload => ({
   cacheWriteSharePercent: 0,
   routingTargetModel: "",
   easyRequestSharePercent: 0,
+  committedCapacitySharePercent: 0,
 });
 
 function loadWorkloads(): Workload[] {
@@ -78,14 +71,16 @@ function loadWorkloads(): Workload[] {
         )
       ) {
         // Add defaults for optimization settings saved by older versions.
+
         return (parsed as Workload[]).map((item) => ({
           ...item,
-          cacheWriteSharePercent:
-            item.cacheWriteSharePercent ?? 0,
-          routingTargetModel:
-            item.routingTargetModel ?? "",
-          easyRequestSharePercent:
-            item.easyRequestSharePercent ?? 0,
+          cacheWriteSharePercent: item.cacheWriteSharePercent ?? 0,
+          routingTargetModel: item.routingTargetModel ?? "",
+          easyRequestSharePercent: item.routingTargetModel
+            ? (item.easyRequestSharePercent ?? 0)
+            : 0,
+          committedCapacitySharePercent:
+            item.committedCapacitySharePercent ?? 0,
         }));
       }
     }
@@ -101,8 +96,7 @@ function WorkloadForm({
 }: {
   onAnalyze: (workloads: Workload[]) => void;
 }) {
-  const [workloads, setWorkloads] =
-    useState<Workload[]>(loadWorkloads);
+  const [workloads, setWorkloads] = useState<Workload[]>(loadWorkloads);
 
   const [saveMessage, setSaveMessage] = useState(
     "Your changes are saved automatically.",
@@ -110,17 +104,10 @@ function WorkloadForm({
 
   useEffect(() => {
     try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify(workloads),
-      );
-      setSaveMessage(
-        "Your changes are saved automatically.",
-      );
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(workloads));
+      setSaveMessage("Your changes are saved automatically.");
     } catch {
-      setSaveMessage(
-        "Unable to save data in this browser.",
-      );
+      setSaveMessage("Unable to save data in this browser.");
     }
   }, [workloads]);
 
@@ -131,32 +118,22 @@ function WorkloadForm({
   ) => {
     setWorkloads((current) =>
       current.map((workload) =>
-        workload.id === id
-          ? { ...workload, [field]: value }
-          : workload,
+        workload.id === id ? { ...workload, [field]: value } : workload,
       ),
     );
   };
 
   const addWorkload = () => {
-    const nextId =
-      Math.max(0, ...workloads.map((item) => item.id)) + 1;
+    const nextId = Math.max(0, ...workloads.map((item) => item.id)) + 1;
 
-    setWorkloads((current) => [
-      ...current,
-      createWorkload(nextId),
-    ]);
+    setWorkloads((current) => [...current, createWorkload(nextId)]);
   };
 
   const removeWorkload = (id: number) => {
-    setWorkloads((current) =>
-      current.filter((workload) => workload.id !== id),
-    );
+    setWorkloads((current) => current.filter((workload) => workload.id !== id));
   };
 
-  const handleSubmit = (
-    event: FormEvent<HTMLFormElement>,
-  ) => {
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     onAnalyze(workloads);
   };
@@ -170,16 +147,13 @@ function WorkloadForm({
         </a>
 
         <div className="workload-heading">
-          <span className="workload-eyebrow">
-            LLM COST ANALYZER
-          </span>
+          <span className="workload-eyebrow">LLM COST ANALYZER</span>
 
           <h1>Describe your AI workloads</h1>
 
           <p>
-            Add the models and usage patterns behind your AI
-            application. We'll use these details to estimate
-            your monthly costs.
+            Add the models and usage patterns behind your AI application. We'll
+            use these details to estimate your monthly costs.
           </p>
 
           <div className="save-status">
@@ -190,15 +164,10 @@ function WorkloadForm({
 
         <form onSubmit={handleSubmit}>
           {workloads.map((workload, index) => (
-            <section
-              className="workload-card"
-              key={workload.id}
-            >
+            <section className="workload-card" key={workload.id}>
               <div className="workload-card-heading">
                 <div className="workload-card-title">
-                  <span className="workload-number">
-                    {index + 1}
-                  </span>
+                  <span className="workload-number">{index + 1}</span>
 
                   <div>
                     <h2>Workload {index + 1}</h2>
@@ -210,9 +179,7 @@ function WorkloadForm({
                   <button
                     type="button"
                     className="remove-workload"
-                    onClick={() =>
-                      removeWorkload(workload.id)
-                    }
+                    onClick={() => removeWorkload(workload.id)}
                     aria-label={`Remove workload ${index + 1}`}
                   >
                     <Trash2 size={16} />
@@ -223,16 +190,13 @@ function WorkloadForm({
 
               <div className="workload-fields">
                 <div className="form-field">
-                  <label htmlFor={`provider-${workload.id}`}>
-                    Provider
-                  </label>
+                  <label htmlFor={`provider-${workload.id}`}>Provider</label>
 
                   <select
                     id={`provider-${workload.id}`}
                     value={workload.provider}
                     onChange={(event) => {
-                      const selectedProvider =
-                        event.target.value;
+                      const selectedProvider = event.target.value;
 
                       setWorkloads((current) =>
                         current.map((item) =>
@@ -248,15 +212,10 @@ function WorkloadForm({
                     }}
                     required
                   >
-                    <option value="">
-                      Select a provider
-                    </option>
+                    <option value="">Select a provider</option>
 
                     {providers.map((provider) => (
-                      <option
-                        key={provider}
-                        value={provider}
-                      >
+                      <option key={provider} value={provider}>
                         {provider}
                       </option>
                     ))}
@@ -264,19 +223,13 @@ function WorkloadForm({
                 </div>
 
                 <div className="form-field">
-                  <label htmlFor={`model-${workload.id}`}>
-                    Model name
-                  </label>
+                  <label htmlFor={`model-${workload.id}`}>Model name</label>
 
                   <select
                     id={`model-${workload.id}`}
                     value={workload.model}
                     onChange={(event) =>
-                      updateWorkload(
-                        workload.id,
-                        "model",
-                        event.target.value,
-                      )
+                      updateWorkload(workload.id, "model", event.target.value)
                     }
                     required
                     disabled={!workload.provider}
@@ -288,15 +241,9 @@ function WorkloadForm({
                     </option>
 
                     {modelPricing
-                      .filter(
-                        (model) =>
-                          model.provider === workload.provider,
-                      )
+                      .filter((model) => model.provider === workload.provider)
                       .map((model) => (
-                        <option
-                          key={model.id}
-                          value={model.name}
-                        >
+                        <option key={model.id} value={model.name}>
                           {model.name} — {model.tier}
                           {model.pricingStatus === "unavailable"
                             ? " (Pricing unavailable)"
@@ -375,9 +322,7 @@ function WorkloadForm({
                 </div>
 
                 <div className="form-field">
-                  <label htmlFor={`task-${workload.id}`}>
-                    Task type
-                  </label>
+                  <label htmlFor={`task-${workload.id}`}>Task type</label>
 
                   <select
                     id={`task-${workload.id}`}
@@ -394,16 +339,10 @@ function WorkloadForm({
                     <option value="classification">
                       Classification / Extraction
                     </option>
-                    <option value="summarisation">
-                      Summarisation
-                    </option>
-                    <option value="code">
-                      Code generation
-                    </option>
+                    <option value="summarisation">Summarisation</option>
+                    <option value="code">Code generation</option>
                     <option value="rag">RAG / Q&amp;A</option>
-                    <option value="agentic">
-                      Agentic / Multi-step
-                    </option>
+                    <option value="agentic">Agentic / Multi-step</option>
                   </select>
                 </div>
 
@@ -423,15 +362,9 @@ function WorkloadForm({
                       )
                     }
                   >
-                    <option value="frontier">
-                      Must stay frontier
-                    </option>
-                    <option value="good-enough">
-                      Good enough is fine
-                    </option>
-                    <option value="cheapest">
-                      Cheapest that works
-                    </option>
+                    <option value="frontier">Must stay frontier</option>
+                    <option value="good-enough">Good enough is fine</option>
+                    <option value="cheapest">Cheapest that works</option>
                   </select>
                 </div>
 
@@ -451,20 +384,14 @@ function WorkloadForm({
                       updateWorkload(
                         workload.id,
                         "repeatedPrefixShare",
-                        Math.min(
-                          100,
-                          Math.max(
-                            0,
-                            Number(event.target.value),
-                          ),
-                        ),
+                        Math.min(100, Math.max(0, Number(event.target.value))),
                       )
                     }
                   />
 
                   <small>
-                    Estimated percentage of input tokens
-                    that can be served as cache reads.
+                    Estimated percentage of input tokens that can be served as
+                    cache reads.
                   </small>
                 </div>
 
@@ -484,20 +411,14 @@ function WorkloadForm({
                       updateWorkload(
                         workload.id,
                         "cacheWriteSharePercent",
-                        Math.min(
-                          100,
-                          Math.max(
-                            0,
-                            Number(event.target.value),
-                          ),
-                        ),
+                        Math.min(100, Math.max(0, Number(event.target.value))),
                       )
                     }
                   />
 
                   <small>
-                    Percentage of input tokens written to
-                    cache. Leave at 0 if unknown.
+                    Percentage of input tokens written to cache. Leave at 0 if
+                    unknown.
                   </small>
                 </div>
 
@@ -519,19 +440,13 @@ function WorkloadForm({
                         "batchRequests",
                         Math.min(
                           workload.requestsPerMonth,
-                          Math.max(
-                            0,
-                            Number(event.target.value),
-                          ),
+                          Math.max(0, Number(event.target.value)),
                         ),
                       )
                     }
                   />
 
-                  <small>
-                    Monthly requests eligible for batch
-                    processing.
-                  </small>
+                  <small>Monthly requests eligible for batch processing.</small>
                 </div>
 
                 <div className="form-field">
@@ -542,31 +457,36 @@ function WorkloadForm({
                   <select
                     id={`routing-model-${workload.id}`}
                     value={workload.routingTargetModel ?? ""}
-                    onChange={(event) =>
-                      updateWorkload(
-                        workload.id,
-                        "routingTargetModel",
-                        event.target.value,
-                      )
-                    }
+                    onChange={(event) => {
+                      const selectedModel = event.target.value;
+
+                      setWorkloads((current) =>
+                        current.map((item) =>
+                          item.id === workload.id
+                            ? {
+                                ...item,
+                                routingTargetModel: selectedModel,
+                                easyRequestSharePercent: selectedModel
+                                  ? (item.easyRequestSharePercent ?? 0)
+                                  : 0,
+                              }
+                            : item,
+                        ),
+                      );
+                    }}
                   >
-                    <option value="">
-                      No model routing
-                    </option>
+                    <option value="">No model routing</option>
 
                     {routableModels.map((model) => (
-                      <option
-                        key={model.id}
-                        value={model.id}
-                      >
+                      <option key={model.id} value={model.id}>
                         {model.provider} — {model.name}
                       </option>
                     ))}
                   </select>
 
                   <small>
-                    Choose a model for eligible easy requests.
-                    Only models with standard pricing are listed.
+                    Choose a model for eligible easy requests. Only models with
+                    standard pricing are listed.
                   </small>
                 </div>
 
@@ -587,26 +507,46 @@ function WorkloadForm({
                       updateWorkload(
                         workload.id,
                         "easyRequestSharePercent",
-                        Math.min(
-                          100,
-                          Math.max(
-                            0,
-                            Number(event.target.value),
-                          ),
-                        ),
+                        Math.min(100, Math.max(0, Number(event.target.value))),
                       )
                     }
                   />
 
                   <small>
-                    Percentage of non-batch requests sent to
-                    the selected target model.
+                    Percentage of non-batch requests sent to the selected target
+                    model.
+                  </small>
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor={`committed-capacity-${workload.id}`}>
+                    Committed capacity usage (%)
+                  </label>
+
+                  <input
+                    id={`committed-capacity-${workload.id}`}
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="1"
+                    value={workload.committedCapacitySharePercent ?? 0}
+                    onChange={(event) =>
+                      updateWorkload(
+                        workload.id,
+                        "committedCapacitySharePercent",
+                        Math.min(100, Math.max(0, Number(event.target.value))),
+                      )
+                    }
+                  />
+
+                  <small>
+                    Percentage of regular, non-batch usage covered by committed
+                    capacity. Assumes a 20% discount.
                   </small>
                 </div>
               </div>
             </section>
           ))}
-
           <button
             type="button"
             className="add-workload-button"
@@ -623,15 +563,10 @@ function WorkloadForm({
                 {workloads.length === 1 ? "" : "s"} added
               </strong>
 
-              <p>
-                You can add multiple models and usage patterns.
-              </p>
+              <p>You can add multiple models and usage patterns.</p>
             </div>
 
-            <button
-              type="submit"
-              className="analyze-button"
-            >
+            <button type="submit" className="analyze-button">
               Continue
               <ArrowRight size={18} />
             </button>

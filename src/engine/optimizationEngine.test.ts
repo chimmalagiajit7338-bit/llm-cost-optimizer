@@ -1,4 +1,3 @@
-
 import { describe, it, expect } from "vitest";
 import { optimizeWorkload } from "./optimizationEngine";
 import type { ModelPricing } from "../data/modelPricing";
@@ -177,9 +176,7 @@ describe("optimizeWorkload", () => {
     );
 
     const combinedSavings =
-      result.batchSavings +
-      result.routingSavings +
-      result.cachingSavings;
+      result.batchSavings + result.routingSavings + result.cachingSavings;
 
     expect(result.totalSavings).toBeCloseTo(combinedSavings, 10);
 
@@ -191,28 +188,19 @@ describe("optimizeWorkload", () => {
 
   it("rejects negative monthly requests", () => {
     expect(() =>
-      optimizeWorkload(
-        { ...workload, requestsPerMonth: -100 },
-        currentModel,
-      ),
+      optimizeWorkload({ ...workload, requestsPerMonth: -100 }, currentModel),
     ).toThrow("Requests per month");
   });
 
   it("rejects negative batch requests", () => {
     expect(() =>
-      optimizeWorkload(
-        { ...workload, batchRequests: -10 },
-        currentModel,
-      ),
+      optimizeWorkload({ ...workload, batchRequests: -10 }, currentModel),
     ).toThrow("Batch requests");
   });
 
   it("rejects negative token counts", () => {
     expect(() =>
-      optimizeWorkload(
-        { ...workload, inputTokens: -100 },
-        currentModel,
-      ),
+      optimizeWorkload({ ...workload, inputTokens: -100 }, currentModel),
     ).toThrow("Input tokens per request");
   });
 
@@ -222,9 +210,9 @@ describe("optimizeWorkload", () => {
       inputPricePerMillion: null,
     };
 
-    expect(() =>
-      optimizeWorkload(workload, unavailableModel),
-    ).toThrow("Standard input/output pricing is unavailable");
+    expect(() => optimizeWorkload(workload, unavailableModel)).toThrow(
+      "Standard input/output pricing is unavailable",
+    );
   });
 
   it("rejects invalid routing percentages", () => {
@@ -234,5 +222,42 @@ describe("optimizeWorkload", () => {
         easyRequestSharePercent: -10,
       }),
     ).toThrow("Easy request share");
+  });
+
+  it("does not apply committed capacity savings when share is zero", () => {
+    const result = optimizeWorkload(
+      { ...workload, committedCapacitySharePercent: 0 },
+      currentModel,
+    );
+
+    expect(result.committedCapacitySavings).toBe(0);
+  });
+
+  it("applies a 20% discount when all regular usage uses committed capacity", () => {
+    const result = optimizeWorkload(
+      { ...workload, committedCapacitySharePercent: 100 },
+      currentModel,
+    );
+
+    expect(result.committedCapacitySavings).toBeCloseTo(2.1, 10);
+    expect(result.optimizedCost).toBeCloseTo(8.4, 10);
+  });
+
+  it("applies a proportional discount for partial committed capacity", () => {
+    const result = optimizeWorkload(
+      { ...workload, committedCapacitySharePercent: 50 },
+      currentModel,
+    );
+
+    expect(result.committedCapacitySavings).toBeCloseTo(1.05, 10);
+  });
+
+  it("rejects negative committed capacity percentages", () => {
+    expect(() =>
+      optimizeWorkload(
+        { ...workload, committedCapacitySharePercent: -10 },
+        currentModel,
+      ),
+    ).toThrow();
   });
 });

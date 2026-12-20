@@ -1,9 +1,6 @@
 
 import type { Workload } from "./WorkloadForm";
-import {
-  modelPricing,
-  type ModelPricing,
-} from "../data/modelPricing";
+import { modelPricing, type ModelPricing } from "../data/modelPricing";
 import { optimizeWorkload } from "../engine/optimizationEngine";
 import {
   recommendCheapestModel,
@@ -46,6 +43,7 @@ interface WorkloadCalculation {
   batchSavings: number;
   cachingSavings: number;
   routingSavings: number;
+  committedCapacitySavings: number;
   routingConfigured: boolean;
   error?: string;
 }
@@ -77,33 +75,23 @@ function hasStandardPricing(model: ModelPricing): boolean {
   );
 }
 
-function getQualityTier(
-  requirement: string,
-): RecommendationQuality {
+function getQualityTier(requirement: string): RecommendationQuality {
   const value = requirement.toLowerCase();
 
   if (value.includes("frontier") || value.includes("high")) {
     return "frontier";
   }
 
-  if (
-    value.includes("good") ||
-    value.includes("balanced")
-  ) {
+  if (value.includes("good") || value.includes("balanced")) {
     return "good-enough";
   }
 
   return "cheapest";
 }
 
-function getEligibleModels(
-  workload: Workload,
-): ModelOption[] {
-  const monthlyInputTokens =
-    workload.requestsPerMonth * workload.inputTokens;
-
-  const monthlyOutputTokens =
-    workload.requestsPerMonth * workload.outputTokens;
+function getEligibleModels(workload: Workload): ModelOption[] {
+  const monthlyInputTokens = workload.requestsPerMonth * workload.inputTokens;
+  const monthlyOutputTokens = workload.requestsPerMonth * workload.outputTokens;
 
   if (
     !Number.isFinite(monthlyInputTokens) ||
@@ -114,9 +102,7 @@ function getEligibleModels(
     return [];
   }
 
-  const quality = getQualityTier(
-    workload.qualityRequirement,
-  );
+  const quality = getQualityTier(workload.qualityRequirement);
 
   const eligible = modelPricing.filter((model) => {
     if (!hasStandardPricing(model)) return false;
@@ -126,10 +112,7 @@ function getEligibleModels(
     }
 
     if (quality === "good-enough") {
-      return (
-        model.tier === "Flagship" ||
-        model.tier === "Mid-tier"
-      );
+      return model.tier === "Flagship" || model.tier === "Mid-tier";
     }
 
     return true;
@@ -139,22 +122,17 @@ function getEligibleModels(
     .map((model) => ({
       model,
       monthlyCost:
-        (monthlyInputTokens / 1_000_000) *
-          model.inputPricePerMillion! +
-        (monthlyOutputTokens / 1_000_000) *
-          model.outputPricePerMillion!,
+        (monthlyInputTokens / 1_000_000) * model.inputPricePerMillion! +
+        (monthlyOutputTokens / 1_000_000) * model.outputPricePerMillion!,
     }))
     .sort((a, b) => a.monthlyCost - b.monthlyCost)
     .slice(0, 3);
 }
 
-function calculateWorkload(
-  workload: Workload,
-): WorkloadCalculation {
+function calculateWorkload(workload: Workload): WorkloadCalculation {
   const model = modelPricing.find(
     (item) =>
-      item.provider === workload.provider &&
-      item.name === workload.model,
+      item.provider === workload.provider && item.name === workload.model,
   );
 
   if (!model) {
@@ -166,9 +144,9 @@ function calculateWorkload(
       batchSavings: 0,
       cachingSavings: 0,
       routingSavings: 0,
+      committedCapacitySavings: 0,
       routingConfigured: false,
-      error:
-        "Selected model was not found in the pricing database.",
+      error: "Selected model was not found in the pricing database.",
     };
   }
 
@@ -181,9 +159,9 @@ function calculateWorkload(
       batchSavings: 0,
       cachingSavings: 0,
       routingSavings: 0,
+      committedCapacitySavings: 0,
       routingConfigured: false,
-      error:
-        "Complete standard input/output pricing is unavailable.",
+      error: "Complete standard input/output pricing is unavailable.",
     };
   }
 
@@ -191,13 +169,10 @@ function calculateWorkload(
     const targetModelId = workload.routingTargetModel ?? "";
 
     const targetModel = targetModelId
-      ? modelPricing.find(
-          (item) => item.id === targetModelId,
-        )
+      ? modelPricing.find((item) => item.id === targetModelId)
       : undefined;
 
-    const routingShare =
-      workload.easyRequestSharePercent ?? 0;
+    const routingShare = workload.easyRequestSharePercent ?? 0;
 
     if (targetModelId && !targetModel) {
       throw new Error(
@@ -205,19 +180,13 @@ function calculateWorkload(
       );
     }
 
-    if (
-      targetModel &&
-      !hasStandardPricing(targetModel)
-    ) {
+    if (targetModel && !hasStandardPricing(targetModel)) {
       throw new Error(
         `Complete standard pricing is unavailable for routing target ${targetModel.name}.`,
       );
     }
 
-    if (
-      routingShare > 0 &&
-      !targetModel
-    ) {
+    if (routingShare > 0 && !targetModel) {
       throw new Error(
         "Select a routing target model before setting a routing percentage.",
       );
@@ -230,8 +199,9 @@ function calculateWorkload(
         outputTokens: workload.outputTokens,
         repeatedPrefixShare: workload.repeatedPrefixShare,
         batchRequests: workload.batchRequests,
-        cacheWriteSharePercent:
-          workload.cacheWriteSharePercent ?? 0,
+        cacheWriteSharePercent: workload.cacheWriteSharePercent ?? 0,
+        committedCapacitySharePercent:
+          workload.committedCapacitySharePercent ?? 0,
       },
       model,
       targetModel && routingShare > 0
@@ -250,9 +220,8 @@ function calculateWorkload(
       batchSavings: result.batchSavings,
       cachingSavings: result.cachingSavings,
       routingSavings: result.routingSavings,
-      routingConfigured: Boolean(
-        targetModel && routingShare > 0,
-      ),
+      committedCapacitySavings: result.committedCapacitySavings,
+      routingConfigured: Boolean(targetModel && routingShare > 0),
     };
   } catch (error) {
     return {
@@ -263,6 +232,7 @@ function calculateWorkload(
       batchSavings: 0,
       cachingSavings: 0,
       routingSavings: 0,
+      committedCapacitySavings: 0,
       routingConfigured: false,
       error:
         error instanceof Error
@@ -272,20 +242,14 @@ function calculateWorkload(
   }
 }
 
-function ResultsDashboard({
-  workloads,
-  onBack,
-}: ResultsDashboardProps) {
+function ResultsDashboard({ workloads, onBack }: ResultsDashboardProps) {
   const calculations = workloads.map(calculateWorkload);
 
   const validCalculations = calculations.filter(
-    (item) =>
-      item.baselineCost !== null &&
-      item.optimizedCost !== null,
+    (item) => item.baselineCost !== null && item.optimizedCost !== null,
   );
 
-  const excludedCount =
-    calculations.length - validCalculations.length;
+  const excludedCount = calculations.length - validCalculations.length;
 
   const baselineTotal = validCalculations.reduce(
     (total, item) => total + (item.baselineCost ?? 0),
@@ -301,9 +265,7 @@ function ResultsDashboard({
   const annualSavings = monthlySavings * 12;
 
   const savingsPercent =
-    baselineTotal > 0
-      ? (monthlySavings / baselineTotal) * 100
-      : 0;
+    baselineTotal > 0 ? (monthlySavings / baselineTotal) * 100 : 0;
 
   const batchSavings = validCalculations.reduce(
     (total, item) => total + item.batchSavings,
@@ -320,10 +282,14 @@ function ResultsDashboard({
     0,
   );
 
-  const routingConfiguredCount =
-    validCalculations.filter(
-      (item) => item.routingConfigured,
-    ).length;
+  const committedCapacitySavings = validCalculations.reduce(
+    (total, item) => total + item.committedCapacitySavings,
+    0,
+  );
+
+  const routingConfiguredCount = validCalculations.filter(
+    (item) => item.routingConfigured,
+  ).length;
 
   const hasResults = validCalculations.length > 0;
   const isPartial = excludedCount > 0;
@@ -341,26 +307,19 @@ function ResultsDashboard({
   const metrics = [
     {
       title: "Current Monthly Spend",
-      value: hasResults
-        ? formatCurrency(baselineTotal)
-        : "—",
+      value: hasResults ? formatCurrency(baselineTotal) : "—",
       icon: Wallet,
       description: "USD per month",
     },
     {
       title: "Optimized Monthly Spend",
-      value: hasResults
-        ? formatCurrency(optimizedTotal)
-        : "—",
+      value: hasResults ? formatCurrency(optimizedTotal) : "—",
       icon: TrendingDown,
-      description:
-        "After calculated batch, cache and routing changes",
+      description: "After calculated batch, cache and routing changes",
     },
     {
       title: "Monthly Savings",
-      value: hasResults
-        ? formatCurrency(monthlySavings)
-        : "—",
+      value: hasResults ? formatCurrency(monthlySavings) : "—",
       icon: BarChart3,
       description: hasResults
         ? `${savingsPercent.toFixed(1)}% estimated savings`
@@ -368,9 +327,7 @@ function ResultsDashboard({
     },
     {
       title: "Annual Savings",
-      value: hasResults
-        ? formatCurrency(annualSavings)
-        : "—",
+      value: hasResults ? formatCurrency(annualSavings) : "—",
       icon: BarChart3,
       description: "Projected monthly savings × 12",
     },
@@ -379,7 +336,6 @@ function ResultsDashboard({
   return (
     <main className="min-h-screen bg-slate-950 px-6 py-10 text-white">
       <div className="mx-auto max-w-7xl">
-
         {/* Header */}
         <div className="mb-8">
           <button
@@ -394,17 +350,15 @@ function ResultsDashboard({
             Meterline
           </p>
 
-          <h1 className="text-3xl font-bold">
-            Cost Optimization Dashboard
-          </h1>
+          <h1 className="text-3xl font-bold">Cost Optimization Dashboard</h1>
 
           <p className="mt-2 text-slate-400">
             Analyze your AI workload costs and optimization opportunities.
           </p>
 
           <p className="mt-2 text-xs text-slate-500">
-            All displayed costs are estimates in USD using the
-            pricing records currently entered in the application.
+            All displayed costs are estimates in USD using the pricing records
+            currently entered in the application.
           </p>
         </div>
 
@@ -419,15 +373,11 @@ function ResultsDashboard({
                 className="rounded-xl border border-slate-800 bg-slate-900 p-5"
               >
                 <div className="mb-4 flex items-center justify-between">
-                  <p className="text-sm text-slate-400">
-                    {metric.title}
-                  </p>
+                  <p className="text-sm text-slate-400">{metric.title}</p>
                   <Icon className="h-5 w-5 text-blue-400" />
                 </div>
 
-                <p className="text-2xl font-bold">
-                  {metric.value}
-                </p>
+                <p className="text-2xl font-bold">{metric.value}</p>
 
                 <p className="mt-2 text-xs text-slate-500">
                   {metric.description}
@@ -454,11 +404,10 @@ function ResultsDashboard({
               </h2>
 
               <p className="mt-1 text-sm text-slate-300">
-                {excludedCount} workload(s) could not be included
-                in the totals because complete standard input/output
-                pricing is unavailable or the calculation failed.
-                The displayed totals cover only successfully
-                calculated workloads.
+                {excludedCount} workload(s) could not be included in the totals
+                because complete standard input/output pricing is unavailable or
+                the calculation failed. The displayed totals cover only
+                successfully calculated workloads.
               </p>
             </div>
           </div>
@@ -474,8 +423,8 @@ function ResultsDashboard({
               </h2>
 
               <p className="mt-1 text-sm text-slate-300">
-                Check your selected models and pricing records.
-                No missing prices are treated as zero.
+                Check your selected models and pricing records. No missing
+                prices are treated as zero.
               </p>
             </div>
           </div>
@@ -484,9 +433,7 @@ function ResultsDashboard({
         {/* Cost chart */}
         <section className="mb-8 rounded-xl border border-slate-800 bg-slate-900 p-6">
           <div className="mb-5">
-            <h2 className="text-lg font-semibold">
-              Monthly Cost Comparison
-            </h2>
+            <h2 className="text-lg font-semibold">Monthly Cost Comparison</h2>
 
             <p className="mt-1 text-sm text-slate-400">
               Current cost compared with calculated optimization.
@@ -505,27 +452,17 @@ function ResultsDashboard({
                     bottom: 5,
                   }}
                 >
-                  <CartesianGrid
-                    strokeDasharray="3 3"
-                    stroke="#334155"
-                  />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
 
-                  <XAxis
-                    dataKey="name"
-                    stroke="#94a3b8"
-                  />
+                  <XAxis dataKey="name" stroke="#94a3b8" />
 
                   <YAxis
                     stroke="#94a3b8"
-                    tickFormatter={(value) =>
-                      `$${Number(value).toFixed(0)}`
-                    }
+                    tickFormatter={(value) => `$${Number(value).toFixed(0)}`}
                   />
 
                   <Tooltip
-                    formatter={(value) =>
-                      formatCurrency(Number(value))
-                    }
+                    formatter={(value) => formatCurrency(Number(value))}
                     contentStyle={{
                       backgroundColor: "#0f172a",
                       border: "1px solid #334155",
@@ -558,20 +495,15 @@ function ResultsDashboard({
         </section>
 
         {/* Optimization breakdown */}
-        <section className="mb-8 grid gap-6 md:grid-cols-3">
-
+        <section className="mb-8 grid gap-6 md:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-xl border border-slate-800 bg-slate-900 p-6">
             <div className="mb-3 flex items-center gap-2 text-blue-400">
               <Database className="h-5 w-5" />
-              <h2 className="font-semibold text-white">
-                Caching Savings
-              </h2>
+              <h2 className="font-semibold text-white">Caching Savings</h2>
             </div>
 
             <p className="text-2xl font-bold">
-              {hasResults
-                ? formatCurrency(cachingSavings)
-                : "—"}
+              {hasResults ? formatCurrency(cachingSavings) : "—"}
             </p>
 
             <p className="mt-2 text-xs text-slate-400">
@@ -582,15 +514,11 @@ function ResultsDashboard({
           <div className="rounded-xl border border-slate-800 bg-slate-900 p-6">
             <div className="mb-3 flex items-center gap-2 text-blue-400">
               <Layers className="h-5 w-5" />
-              <h2 className="font-semibold text-white">
-                Batch Savings
-              </h2>
+              <h2 className="font-semibold text-white">Batch Savings</h2>
             </div>
 
             <p className="text-2xl font-bold">
-              {hasResults
-                ? formatCurrency(batchSavings)
-                : "—"}
+              {hasResults ? formatCurrency(batchSavings) : "—"}
             </p>
 
             <p className="mt-2 text-xs text-slate-400">
@@ -607,9 +535,7 @@ function ResultsDashboard({
             </div>
 
             <p className="text-2xl font-bold">
-              {hasResults
-                ? formatCurrency(routingSavings)
-                : "—"}
+              {hasResults ? formatCurrency(routingSavings) : "—"}
             </p>
 
             <p className="mt-2 text-xs text-slate-400">
@@ -618,13 +544,32 @@ function ResultsDashboard({
                 : "No routing targets and traffic splits configured."}
             </p>
           </div>
+
+          {/* Committed Capacity Savings */}
+          <div className="rounded-xl border border-slate-800 bg-slate-900 p-6">
+            <div className="mb-3 flex items-center gap-2 text-emerald-400">
+              <Wallet className="h-5 w-5" />
+              <h2 className="font-semibold text-white">
+                Committed Capacity Savings
+              </h2>
+            </div>
+
+            <p className="text-2xl font-bold">
+              {hasResults
+                ? formatCurrency(committedCapacitySavings)
+                : "—"}
+            </p>
+
+            <p className="mt-2 text-xs text-slate-400">
+              Assumed 20% discount on the selected share of regular,
+              non-batch optimized usage.
+            </p>
+          </div>
         </section>
 
         {/* Workload details */}
         <section className="mb-8 rounded-xl border border-slate-800 bg-slate-900 p-6">
-          <h2 className="mb-5 text-lg font-semibold">
-            Workload Details
-          </h2>
+          <h2 className="mb-5 text-lg font-semibold">Workload Details</h2>
 
           <div className="space-y-4">
             {calculations.map((calculation, index) => {
@@ -636,9 +581,7 @@ function ResultsDashboard({
                   className="rounded-lg border border-slate-800 bg-slate-950 p-5"
                 >
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                    <h3 className="font-semibold">
-                      Workload {index + 1}
-                    </h3>
+                    <h3 className="font-semibold">Workload {index + 1}</h3>
 
                     <span className="rounded-full bg-blue-500/10 px-3 py-1 text-xs text-blue-400">
                       {workload.provider}
@@ -651,9 +594,7 @@ function ResultsDashboard({
 
                   <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
                     <div>
-                      <p className="text-xs text-slate-500">
-                        Monthly Requests
-                      </p>
+                      <p className="text-xs text-slate-500">Monthly Requests</p>
                       <p className="mt-1 font-semibold">
                         {workload.requestsPerMonth.toLocaleString()}
                       </p>
@@ -678,12 +619,8 @@ function ResultsDashboard({
                     </div>
 
                     <div>
-                      <p className="text-xs text-slate-500">
-                        Task Type
-                      </p>
-                      <p className="mt-1 font-semibold">
-                        {workload.taskType}
-                      </p>
+                      <p className="text-xs text-slate-500">Task Type</p>
+                      <p className="mt-1 font-semibold">{workload.taskType}</p>
                     </div>
                   </div>
 
@@ -711,9 +648,7 @@ function ResultsDashboard({
 
                   <div className="mt-4 grid grid-cols-2 gap-4 border-t border-slate-800 pt-3 text-sm">
                     <div>
-                      <p className="text-xs text-slate-500">
-                        Cache-read share
-                      </p>
+                      <p className="text-xs text-slate-500">Cache-read share</p>
                       <p className="mt-1 text-slate-300">
                         {workload.repeatedPrefixShare}%
                       </p>
@@ -729,20 +664,25 @@ function ResultsDashboard({
                     </div>
 
                     <div>
-                      <p className="text-xs text-slate-500">
-                        Batch requests
-                      </p>
+                      <p className="text-xs text-slate-500">Batch requests</p>
                       <p className="mt-1 text-slate-300">
                         {workload.batchRequests.toLocaleString()}
                       </p>
                     </div>
 
                     <div>
-                      <p className="text-xs text-slate-500">
-                        Routing share
-                      </p>
+                      <p className="text-xs text-slate-500">Routing share</p>
                       <p className="mt-1 text-slate-300">
                         {workload.easyRequestSharePercent ?? 0}%
+                      </p>
+                    </div>
+
+                    <div>
+                      <p className="text-xs text-slate-500">
+                        Committed capacity share
+                      </p>
+                      <p className="mt-1 text-slate-300">
+                        {workload.committedCapacitySharePercent ?? 0}%
                       </p>
                     </div>
                   </div>
@@ -752,8 +692,7 @@ function ResultsDashboard({
                       Routing target:{" "}
                       {
                         modelPricing.find(
-                          (item) =>
-                            item.id === workload.routingTargetModel,
+                          (item) => item.id === workload.routingTargetModel,
                         )?.name
                       }
                     </p>
@@ -780,16 +719,13 @@ function ResultsDashboard({
                     </h4>
 
                     {(() => {
-                      const recommendations =
-                        getEligibleModels(workload);
+                      const recommendations = getEligibleModels(workload);
 
                       const monthlyInputTokens =
-                        workload.requestsPerMonth *
-                        workload.inputTokens;
+                        workload.requestsPerMonth * workload.inputTokens;
 
                       const monthlyOutputTokens =
-                        workload.requestsPerMonth *
-                        workload.outputTokens;
+                        workload.requestsPerMonth * workload.outputTokens;
 
                       const quality = getQualityTier(
                         workload.qualityRequirement,
@@ -812,52 +748,46 @@ function ResultsDashboard({
 
                       return (
                         <div className="space-y-2">
-                          {recommendations.map(
-                            (option, optionIndex) => (
-                              <div
-                                key={option.model.id}
-                                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-900 px-4 py-3"
-                              >
-                                <div>
-                                  <p className="text-sm font-medium">
-                                    {optionIndex + 1}.{" "}
-                                    {option.model.name}
-                                  </p>
+                          {recommendations.map((option, optionIndex) => (
+                            <div
+                              key={option.model.id}
+                              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-900 px-4 py-3"
+                            >
+                              <div>
+                                <p className="text-sm font-medium">
+                                  {optionIndex + 1}. {option.model.name}
+                                </p>
 
-                                  <p className="mt-1 text-xs text-slate-500">
-                                    {option.model.provider} ·{" "}
-                                    {option.model.tier}
-                                    {option.model.name === workload.model
-                                      ? " · Currently selected"
-                                      : ""}
-                                  </p>
-                                </div>
-
-                                <div className="text-right">
-                                  <p className="text-sm font-semibold text-emerald-400">
-                                    {formatCurrency(option.monthlyCost)}
-                                  </p>
-
-                                  {cheapest?.model.id ===
-                                    option.model.id && (
-                                    <p className="text-xs text-blue-400">
-                                      Cheapest eligible
-                                    </p>
-                                  )}
-                                </div>
+                                <p className="mt-1 text-xs text-slate-500">
+                                  {option.model.provider} · {option.model.tier}
+                                  {option.model.name === workload.model
+                                    ? " · Currently selected"
+                                    : ""}
+                                </p>
                               </div>
-                            ),
-                          )}
+
+                              <div className="text-right">
+                                <p className="text-sm font-semibold text-emerald-400">
+                                  {formatCurrency(option.monthlyCost)}
+                                </p>
+
+                                {cheapest?.model.id === option.model.id && (
+                                  <p className="text-xs text-blue-400">
+                                    Cheapest eligible
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          ))}
                         </div>
                       );
                     })()}
 
                     <p className="mt-3 text-xs text-slate-500">
-                      Recommendations use standard token prices and
-                      the selected tier requirement. They are estimates,
-                      not guaranteed quality benchmarks. Caching and
-                      batch discounts are not included in these model
-                      comparisons.
+                      Recommendations use standard token prices and the selected
+                      tier requirement. They are estimates, not guaranteed
+                      quality benchmarks. Caching and batch discounts are not
+                      included in these model comparisons.
                     </p>
                   </div>
                 </div>
@@ -869,28 +799,22 @@ function ResultsDashboard({
         {/* Summary */}
         <div className="grid gap-6 lg:grid-cols-2">
           <section className="rounded-xl border border-slate-800 bg-slate-900 p-6">
-            <h2 className="mb-4 text-lg font-semibold">
-              Your Workloads
-            </h2>
+            <h2 className="mb-4 text-lg font-semibold">Your Workloads</h2>
 
-            <p className="text-3xl font-bold">
-              {workloads.length}
-            </p>
+            <p className="text-3xl font-bold">{workloads.length}</p>
 
             <p className="mt-1 text-sm text-slate-400">
               Workload configurations submitted
             </p>
 
             <p className="mt-3 text-xs text-slate-500">
-              {validCalculations.length} calculated ·{" "}
-              {excludedCount} excluded from cost totals
+              {validCalculations.length} calculated · {excludedCount} excluded
+              from cost totals
             </p>
           </section>
 
           <section className="rounded-xl border border-slate-800 bg-slate-900 p-6">
-            <h2 className="mb-4 text-lg font-semibold">
-              Optimization Status
-            </h2>
+            <h2 className="mb-4 text-lg font-semibold">Optimization Status</h2>
 
             {hasResults ? (
               <>
@@ -899,8 +823,8 @@ function ResultsDashboard({
                 </p>
 
                 <p className="mt-2 text-sm text-slate-400">
-                  Batch, caching and configured routing calculations
-                  are included where applicable.
+                  Batch, caching, model routing and committed capacity
+                  calculations are included where applicable.
                 </p>
               </>
             ) : (
@@ -910,14 +834,13 @@ function ResultsDashboard({
                 </p>
 
                 <p className="mt-2 text-sm text-slate-400">
-                  Add complete standard input/output pricing for
-                  the selected models to calculate workload costs.
+                  Add complete standard input/output pricing for the selected
+                  models to calculate workload costs.
                 </p>
               </>
             )}
           </section>
         </div>
-
       </div>
     </main>
   );
