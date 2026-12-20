@@ -1,3 +1,4 @@
+
 import { describe, it, expect } from "vitest";
 import { optimizeWorkload } from "./optimizationEngine";
 import type { ModelPricing } from "../data/modelPricing";
@@ -41,27 +42,20 @@ const workload = {
 describe("optimizeWorkload", () => {
   it("calculates baseline cost correctly", () => {
     const result = optimizeWorkload(workload, currentModel);
-
     expect(result.baselineCost).toBe(12.5);
   });
 
   it("calculates caching savings", () => {
     const result = optimizeWorkload(workload, currentModel);
-
     expect(result.cachingSavings).toBe(2);
     expect(result.optimizedCost).toBe(10.5);
   });
 
   it("calculates batch savings", () => {
     const result = optimizeWorkload(
-      {
-        ...workload,
-        repeatedPrefixShare: 0,
-        batchRequests: 500,
-      },
+      { ...workload, repeatedPrefixShare: 0, batchRequests: 500 },
       currentModel,
     );
-
     expect(result.batchSavings).toBe(3.125);
     expect(result.optimizedCost).toBe(9.375);
   });
@@ -71,7 +65,6 @@ describe("optimizeWorkload", () => {
       targetModel: cheaperModel,
       easyRequestSharePercent: 50,
     });
-
     expect(result.routingSavings).toBe(5.25);
     expect(result.optimizedCost).toBe(6.25);
   });
@@ -81,7 +74,6 @@ describe("optimizeWorkload", () => {
       { ...workload, batchRequests: 500 },
       currentModel,
     );
-
     expect(result.batchSavings).toBe(3.125);
     expect(result.cachingSavings).toBe(1);
     expect(result.optimizedCost).toBe(8.375);
@@ -92,7 +84,6 @@ describe("optimizeWorkload", () => {
       { ...workload, repeatedPrefixShare: 0 },
       cheaperModel,
     );
-
     expect(result.totalSavings).toBe(0);
   });
 
@@ -101,7 +92,6 @@ describe("optimizeWorkload", () => {
       { ...workload, repeatedPrefixShare: 0 },
       currentModel,
     );
-
     expect(result.cachingSavings).toBe(0);
     expect(result.optimizedCost).toBe(result.baselineCost);
   });
@@ -111,7 +101,6 @@ describe("optimizeWorkload", () => {
       { ...workload, repeatedPrefixShare: 100 },
       currentModel,
     );
-
     expect(result.cachingSavings).toBe(4);
     expect(result.optimizedCost).toBe(8.5);
   });
@@ -121,7 +110,6 @@ describe("optimizeWorkload", () => {
       targetModel: cheaperModel,
       easyRequestSharePercent: 0,
     });
-
     expect(result.routingSavings).toBe(0);
   });
 
@@ -130,7 +118,6 @@ describe("optimizeWorkload", () => {
       targetModel: cheaperModel,
       easyRequestSharePercent: 100,
     });
-
     expect(result.routingSavings).toBe(10.5);
     expect(result.optimizedCost).toBe(2);
   });
@@ -140,7 +127,6 @@ describe("optimizeWorkload", () => {
       { ...workload, batchRequests: 500 },
       cheaperModel,
     );
-
     expect(result.batchSavings).toBe(0);
   });
 
@@ -154,13 +140,11 @@ describe("optimizeWorkload", () => {
       { ...workload, batchRequests: 500 },
       partialBatchModel,
     );
-
     expect(result.batchSavings).toBe(0);
   });
 
   it("does not count cache savings when cache pricing is unavailable", () => {
     const result = optimizeWorkload(workload, cheaperModel);
-
     expect(result.cachingSavings).toBe(0);
     expect(result.optimizedCost).toBe(result.baselineCost);
   });
@@ -179,12 +163,13 @@ describe("optimizeWorkload", () => {
       result.batchSavings + result.routingSavings + result.cachingSavings;
 
     expect(result.totalSavings).toBeCloseTo(combinedSavings, 10);
-
     expect(result.optimizedCost).toBeCloseTo(
       result.baselineCost - combinedSavings,
       10,
     );
   });
+
+  // Existing validation tests
 
   it("rejects negative monthly requests", () => {
     expect(() =>
@@ -229,7 +214,6 @@ describe("optimizeWorkload", () => {
       { ...workload, committedCapacitySharePercent: 0 },
       currentModel,
     );
-
     expect(result.committedCapacitySavings).toBe(0);
   });
 
@@ -238,7 +222,6 @@ describe("optimizeWorkload", () => {
       { ...workload, committedCapacitySharePercent: 100 },
       currentModel,
     );
-
     expect(result.committedCapacitySavings).toBeCloseTo(2.1, 10);
     expect(result.optimizedCost).toBeCloseTo(8.4, 10);
   });
@@ -248,7 +231,6 @@ describe("optimizeWorkload", () => {
       { ...workload, committedCapacitySharePercent: 50 },
       currentModel,
     );
-
     expect(result.committedCapacitySavings).toBeCloseTo(1.05, 10);
   });
 
@@ -259,5 +241,79 @@ describe("optimizeWorkload", () => {
         currentModel,
       ),
     ).toThrow();
+  });
+
+  // Additional Zod validation tests
+
+  it("rejects repeated prefix percentages above 100", () => {
+    expect(() =>
+      optimizeWorkload(
+        { ...workload, repeatedPrefixShare: 110 },
+        currentModel,
+      ),
+    ).toThrow("Repeated prefix share");
+  });
+
+  it("rejects negative repeated prefix percentages", () => {
+    expect(() =>
+      optimizeWorkload(
+        { ...workload, repeatedPrefixShare: -10 },
+        currentModel,
+      ),
+    ).toThrow("Repeated prefix share");
+  });
+
+  it("rejects cache write percentages above 100", () => {
+    expect(() =>
+      optimizeWorkload(
+        { ...workload, cacheWriteSharePercent: 110 },
+        currentModel,
+      ),
+    ).toThrow("Cache write share");
+  });
+
+  it("rejects committed capacity percentages above 100", () => {
+    expect(() =>
+      optimizeWorkload(
+        { ...workload, committedCapacitySharePercent: 110 },
+        currentModel,
+      ),
+    ).toThrow("Committed capacity share");
+  });
+
+  it("rejects routing percentages above 100", () => {
+    expect(() =>
+      optimizeWorkload(workload, currentModel, {
+        targetModel: cheaperModel,
+        easyRequestSharePercent: 110,
+      }),
+    ).toThrow("Easy request share");
+  });
+
+  it("rejects batch requests exceeding monthly requests", () => {
+    expect(() =>
+      optimizeWorkload(
+        { ...workload, batchRequests: 1500 },
+        currentModel,
+      ),
+    ).toThrow("Batch requests cannot exceed total monthly requests");
+  });
+
+  it("rejects infinite monthly requests", () => {
+    expect(() =>
+      optimizeWorkload(
+        { ...workload, requestsPerMonth: Infinity },
+        currentModel,
+      ),
+    ).toThrow("Requests per month");
+  });
+
+  it("accepts zero monthly requests", () => {
+    const result = optimizeWorkload(
+      { ...workload, requestsPerMonth: 0, batchRequests: 0 },
+      currentModel,
+    );
+    expect(result.baselineCost).toBe(0);
+    expect(result.optimizedCost).toBe(0);
   });
 });
