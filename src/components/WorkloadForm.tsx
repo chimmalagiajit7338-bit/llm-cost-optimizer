@@ -97,6 +97,10 @@ function WorkloadForm({
   onAnalyze: (workloads: Workload[]) => void;
 }) {
   const [workloads, setWorkloads] = useState<Workload[]>(loadWorkloads);
+  const [aiDescription, setAiDescription] = useState("");
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState("");
+  const [inferredFields, setInferredFields] = useState<string[]>([]);
 
   const [saveMessage, setSaveMessage] = useState(
     "Your changes are saved automatically.",
@@ -137,6 +141,71 @@ function WorkloadForm({
     event.preventDefault();
     onAnalyze(workloads);
   };
+  const handleAIIntake = async () => {
+    if (!aiDescription.trim()) {
+      setAiError("Please describe your AI workload first.");
+      return;
+    }
+
+    setAiLoading(true);
+    setAiError("");
+    setInferredFields([]);
+
+    try {
+      const response = await fetch("http://localhost:3001/api/intake", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ description: aiDescription }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "AI extraction failed.");
+      }
+
+      if (!Array.isArray(data.workloads) || data.workloads.length === 0) {
+        throw new Error("No workloads were extracted.");
+      }
+
+      const extracted: Workload[] = data.workloads.map(
+        (
+          item: Omit<Workload, "id"> & { inferredFields?: string[] },
+          index: number,
+        ) => ({
+          ...item,
+          id: Date.now() + index,
+          cacheWriteSharePercent: 0,
+          routingTargetModel: "",
+          easyRequestSharePercent: 0,
+          committedCapacitySharePercent: 0,
+        }),
+      );
+
+      setWorkloads(extracted);
+      const fields: string[] = [];
+
+      for (const item of data.workloads as Array<{ inferredFields?: unknown }>) {
+        if (Array.isArray(item.inferredFields)) {
+          fields.push(
+            ...item.inferredFields.filter(
+              (field): field is string => typeof field === "string",
+            ),
+          );
+        }
+      }
+
+      setInferredFields([...new Set(fields)]);
+    } catch (error) {
+      setAiError(
+        error instanceof Error
+          ? error.message
+          : "AI failed. Please enter workloads manually.",
+      );
+    } finally {
+      setAiLoading(false);
+    }
+  };
 
   return (
     <div className="workload-page">
@@ -161,7 +230,54 @@ function WorkloadForm({
             {saveMessage}
           </div>
         </div>
+        <div
+          style={{
+            background: "#111827",
+            padding: "24px",
+            borderRadius: "14px",
+            marginBottom: "24px",
+            color: "white",
+          }}
+        >
+          <h2>✨ AI Workload Assistant</h2>
 
+          <p>
+            Describe your application and let AI extract your workload details.
+          </p>
+
+          <textarea
+            value={aiDescription}
+            onChange={(event) => setAiDescription(event.target.value)}
+            placeholder="Example: My chatbot handles 50,000 requests monthly, with 1,000 input tokens and 500 output tokens per request. It uses OpenAI for customer support."
+            maxLength={4000}
+            rows={4}
+            style={{
+              width: "100%",
+              padding: "12px",
+              borderRadius: "8px",
+              marginBottom: "12px",
+              boxSizing: "border-box",
+            }}
+          />
+
+          <button
+            type="button"
+            onClick={handleAIIntake}
+            disabled={aiLoading}
+            style={{ padding: "12px 20px", cursor: "pointer" }}
+          >
+            {aiLoading ? "Generating..." : "Generate Workloads with AI"}
+          </button>
+
+          {aiError && <p style={{ color: "#fca5a5" }}>{aiError}</p>}
+
+          {inferredFields.length > 0 && (
+            <p style={{ color: "#fde68a" }}>
+              AI estimated these fields: {inferredFields.join(", ")}. Please
+              review and edit the workload details below.
+            </p>
+          )}
+        </div>
         <form onSubmit={handleSubmit}>
           {workloads.map((workload, index) => (
             <section className="workload-card" key={workload.id}>
