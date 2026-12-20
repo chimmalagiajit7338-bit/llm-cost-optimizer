@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+
+import { useState } from "react";
 import type { FormEvent } from "react";
 import { Plus, Trash2, ArrowRight, ArrowLeft, Save } from "lucide-react";
 import { modelPricing } from "../data/modelPricing";
@@ -15,8 +16,6 @@ export type Workload = {
   qualityRequirement: string;
   repeatedPrefixShare: number;
   batchRequests: number;
-
-  // Optional optimization settings.
   cacheWriteSharePercent?: number;
   routingTargetModel?: string;
   easyRequestSharePercent?: number;
@@ -70,8 +69,6 @@ function loadWorkloads(): Workload[] {
             typeof item.model === "string",
         )
       ) {
-        // Add defaults for optimization settings saved by older versions.
-
         return (parsed as Workload[]).map((item) => ({
           ...item,
           cacheWriteSharePercent: item.cacheWriteSharePercent ?? 0,
@@ -101,46 +98,52 @@ function WorkloadForm({
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState("");
   const [inferredFields, setInferredFields] = useState<string[]>([]);
-
   const [saveMessage, setSaveMessage] = useState(
     "Your changes are saved automatically.",
   );
 
-  useEffect(() => {
+  // Update React state and persist the latest workloads immediately.
+  const saveWorkloads = (updatedWorkloads: Workload[]) => {
+    setWorkloads(updatedWorkloads);
+
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(workloads));
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify(updatedWorkloads),
+      );
       setSaveMessage("Your changes are saved automatically.");
     } catch {
       setSaveMessage("Unable to save data in this browser.");
     }
-  }, [workloads]);
+  };
 
   const updateWorkload = (
     id: number,
     field: keyof Workload,
     value: string | number,
   ) => {
-    setWorkloads((current) =>
-      current.map((workload) =>
-        workload.id === id ? { ...workload, [field]: value } : workload,
-      ),
+    const updatedWorkloads = workloads.map((workload) =>
+      workload.id === id ? { ...workload, [field]: value } : workload,
     );
+
+    saveWorkloads(updatedWorkloads);
   };
 
   const addWorkload = () => {
     const nextId = Math.max(0, ...workloads.map((item) => item.id)) + 1;
 
-    setWorkloads((current) => [...current, createWorkload(nextId)]);
+    saveWorkloads([...workloads, createWorkload(nextId)]);
   };
 
   const removeWorkload = (id: number) => {
-    setWorkloads((current) => current.filter((workload) => workload.id !== id));
+    saveWorkloads(workloads.filter((workload) => workload.id !== id));
   };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     onAnalyze(workloads);
   };
+
   const handleAIIntake = async () => {
     if (!aiDescription.trim()) {
       setAiError("Please describe your AI workload first.");
@@ -182,10 +185,13 @@ function WorkloadForm({
         }),
       );
 
-      setWorkloads(extracted);
+      saveWorkloads(extracted);
+
       const fields: string[] = [];
 
-      for (const item of data.workloads as Array<{ inferredFields?: unknown }>) {
+      for (const item of data.workloads as Array<{
+        inferredFields?: unknown;
+      }>) {
         if (Array.isArray(item.inferredFields)) {
           fields.push(
             ...item.inferredFields.filter(
@@ -221,8 +227,8 @@ function WorkloadForm({
           <h1>Describe your AI workloads</h1>
 
           <p>
-            Add the models and usage patterns behind your AI application. We'll
-            use these details to estimate your monthly costs.
+            Add the models and usage patterns behind your AI application.
+            We'll use these details to estimate your monthly costs.
           </p>
 
           <div className="save-status">
@@ -230,6 +236,7 @@ function WorkloadForm({
             {saveMessage}
           </div>
         </div>
+
         <div
           style={{
             background: "#111827",
@@ -278,6 +285,7 @@ function WorkloadForm({
             </p>
           )}
         </div>
+
         <form onSubmit={handleSubmit}>
           {workloads.map((workload, index) => (
             <section className="workload-card" key={workload.id}>
@@ -314,8 +322,8 @@ function WorkloadForm({
                     onChange={(event) => {
                       const selectedProvider = event.target.value;
 
-                      setWorkloads((current) =>
-                        current.map((item) =>
+                      saveWorkloads(
+                        workloads.map((item) =>
                           item.id === workload.id
                             ? {
                                 ...item,
@@ -576,8 +584,8 @@ function WorkloadForm({
                     onChange={(event) => {
                       const selectedModel = event.target.value;
 
-                      setWorkloads((current) =>
-                        current.map((item) =>
+                      saveWorkloads(
+                        workloads.map((item) =>
                           item.id === workload.id
                             ? {
                                 ...item,
@@ -663,6 +671,7 @@ function WorkloadForm({
               </div>
             </section>
           ))}
+
           <button
             type="button"
             className="add-workload-button"
